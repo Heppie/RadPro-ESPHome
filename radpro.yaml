@@ -1,0 +1,141 @@
+substitutions:
+  name: radpro-bridge
+  friendly_name: Rad Pro
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.11.0
+
+# ESP32-S3-DevKitC-1-N16R8: 16 MB flash, 8 MB octal PSRAM
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+# Logs go to the "UART" USB port; the "USB" port belongs to the Geiger counter
+logger:
+  hardware_uart: UART0
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: ${name}
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+usb_host:
+
+# One entry for each USB serial chip a Rad Pro counter can appear as.
+# Connect one counter at a time.
+usb_uart:
+  # CH340 / CH341
+  - type: ch340
+    channels:
+      - id: uart_ch340
+        baud_rate: 115200
+  - type: ch340
+    pid: 0x7522
+    channels:
+      - id: uart_ch340_7522
+        baud_rate: 115200
+  - type: ch340
+    pid: 0x5523
+    channels:
+      - id: uart_ch341
+        baud_rate: 115200
+  # CH9102 / CH343
+  - type: ch34x
+    pid: 0x55D4
+    channels:
+      - id: uart_ch9102
+        baud_rate: 115200
+  - type: ch34x
+    pid: 0x55D3
+    channels:
+      - id: uart_ch343
+        baud_rate: 115200
+  # Native USB on the counter's STM32-compatible microcontroller
+  - type: stm32_vcp
+    channels:
+      - id: uart_stm32
+        baud_rate: 115200
+  # FTDI adapters, as added to the FS2011
+  - type: ft232
+    channels:
+      - id: uart_ft232
+        baud_rate: 115200
+  - type: ft232
+    pid: 0x6015
+    channels:
+      - id: uart_ft230x
+        baud_rate: 115200
+
+radpro:
+  id: counter
+  update_interval: 10s
+  uarts:
+    - uart_ch340
+    - uart_ch340_7522
+    - uart_ch341
+    - uart_ch9102
+    - uart_ch343
+    - uart_stm32
+    - uart_ft232
+    - uart_ft230x
+
+sensor:
+  - platform: radpro
+    count_rate:
+      name: Count rate
+    dose_rate:
+      name: Dose rate
+    pulse_count:
+      name: Pulse count
+    battery_voltage:
+      name: Battery voltage
+    tube_lifetime:
+      name: Tube lifetime
+    tube_sensitivity:
+      name: Tube sensitivity
+  - platform: wifi_signal
+    name: WiFi signal
+
+text_sensor:
+  - platform: radpro
+    hardware:
+      name: Counter model
+    firmware:
+      name: Counter firmware
+    device_id:
+      name: Counter ID
+    tube_type:
+      name: Tube type
+
+binary_sensor:
+  - platform: radpro
+    connected:
+      name: Counter connected
+    powered:
+      name: Counter powered

@@ -1,3 +1,50 @@
 # Rad Pro ESPHome
 
-ESPHome project for Rad Pro.
+ESPHome firmware that turns an **ESP32-S3-DevKitC-1-N16R8** into a Wi-Fi bridge for Geiger counters running [Rad Pro](https://github.com/Gissio/radpro). The board acts as USB host, polls the counter using the [Rad Pro USB protocol](https://github.com/Gissio/radpro/blob/main/docs/comm.md) and exposes the readings to Home Assistant.
+
+> **Status:** the firmware compiles but has not yet been tested on an ESP32. A FNIRSI GC-01 (CH32F103C8, Rad Pro 3.2, `0483:5740`) answered the component's requests when queried from a PC.
+
+## Supported USB interfaces
+
+The counter is detected by its USB serial chip. Connect one counter at a time.
+
+| USB chip                       | USB ID                            | Typically                          |
+| ------------------------------ | --------------------------------- | ---------------------------------- |
+| CH340 / CH341                  | `1A86:7523`, `1A86:7522`, `1A86:5523` | Bosean FS-600/FS-1000/FS-5000, GQ GMC-800 |
+| CH9102 / CH343                 | `1A86:55D4`, `1A86:55D3`          | FNIRSI GC-01                       |
+| STM32 virtual COM port         | `0483:5740`                       | Counters using native USB, e.g. newer FNIRSI GC-01 |
+| FTDI FT232R / FT230X           | `0403:6001`, `0403:6015`          | FS2011 with added USB adapter      |
+
+The model column is a guide, based on the Rad Pro documentation and source and on [radpro-wifi-bridge](https://github.com/SunboX/radpro-wifi-bridge). If your counter is not detected, look for `Device descriptor: vid ... pid ...` in the logs, and add a matching `usb_uart` entry in `radpro.yaml`.
+
+## Entities
+
+- Count rate (CPM) and dose rate (µSv/h, using the counter's tube sensitivity)
+- Pulse count, tube lifetime, tube sensitivity, battery voltage
+- Counter model, firmware, ID and tube type
+- Counter connected and counter powered
+
+## Hardware setup
+
+On the DevKitC-1, close these solder jumpers first (pictures in [this guide](https://github.com/SunboX/radpro-wifi-bridge/blob/main/docs/assembly.md); check them against your board revision):
+
+- **USB-OTG** (underside): supplies 5 V to the counter
+- **IN/OUT** (top): listed in that guide as needed for USB host mode
+
+Then:
+
+- **UART** USB port: power, flashing and logs
+- **USB** port: the Geiger counter
+
+**FS2011:** it needs a [USB adapter modification](https://github.com/Gissio/radpro/blob/main/docs/devices/FS2011/install.md), and its guide says not to use batteries while powered over USB.
+
+## Install
+
+1. Copy `secrets.yaml.example` to `secrets.yaml` and fill it in.
+2. With the board's **UART** port connected to your computer:
+
+   ```sh
+   pip install esphome
+   esphome run radpro.yaml
+   ```
+3. Add the discovered device in Home Assistant, using your API encryption key.
