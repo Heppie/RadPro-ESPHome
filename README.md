@@ -78,6 +78,13 @@ This includes the ESPHome Device Builder add-on in Home Assistant.
 4. Install from the dashboard. The first flash goes over the board's **UART** USB port; later updates can use Wi-Fi.
 5. Add the discovered device in Home Assistant, using your API encryption key.
 
+## Credits
+
+- [Rad Pro](https://github.com/Gissio/radpro) by Gissio ([MIT](https://github.com/Gissio/radpro/blob/main/LICENSE)): the counter firmware and the [USB protocol](https://github.com/Gissio/radpro/blob/main/docs/comm.md) this component implements.
+- [radpro-wifi-bridge](https://github.com/SunboX/radpro-wifi-bridge) by André Fiedler / SunboX (code [GPL-3.0-or-later, documentation CC BY-SA 4.0](https://github.com/SunboX/radpro-wifi-bridge/blob/main/LICENSE)): reference for hardware setup and counter USB details.
+
+This is a separate project, not affiliated with or endorsed by either.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the files in this repository. Compiled firmware also includes [ESPHome](https://github.com/esphome/esphome/blob/dev/LICENSE), whose C++ runtime is GPLv3, so follow GPLv3 if you distribute firmware binaries.
