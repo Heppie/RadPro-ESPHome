@@ -49,6 +49,10 @@ Then:
 
 ## Install
 
+Requires ESPHome 2026.11.0 or newer. Use either method below.
+
+### New install
+
 1. Copy `secrets.yaml.example` to `secrets.yaml` and fill it in.
 2. With the board's **UART** port connected to your computer:
 
@@ -57,3 +61,23 @@ Then:
    esphome run radpro.yaml
    ```
 3. Add the discovered device in Home Assistant, using your API encryption key.
+
+### Existing ESPHome install
+
+This includes the ESPHome Device Builder add-on in Home Assistant.
+
+1. Copy [`radpro.yaml`](radpro.yaml) into your ESPHome config directory (usually `/config/esphome/` with the add-on).
+2. In that copy, replace the `external_components` block so the component is loaded from GitHub:
+
+   ```yaml
+   external_components:
+     - source: github://Heppie/RadPro-ESPHome@main
+       components: [radpro]
+   ```
+3. Add any keys from [`secrets.yaml.example`](secrets.yaml.example) that your `secrets.yaml` doesn't already have. Don't overwrite your existing file.
+4. Install from the dashboard. The first flash goes over the board's **UART** USB port; later updates can use Wi-Fi.
+5. Add the discovered device in Home Assistant, using your API encryption key.
+
+## License
+
+[MIT](LICENSE)
