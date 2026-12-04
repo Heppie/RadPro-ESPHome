@@ -63,6 +63,26 @@ You need ESPHome 2026.11.0 or newer and two files: [`radpro.yaml`](radpro.yaml) 
      ```
 4. Add the discovered device in Home Assistant, using your API encryption key.
 
+### Optional uploads
+
+The bridge can also send readings to [Radmon](https://radmon.org) and [OpenRadiation](https://www.openradiation.org). Both are off by default and have not yet been tested against the live services.
+
+To turn one on, in your `radpro.yaml`:
+
+1. Uncomment `packages:` and the line for the service.
+2. Uncomment that service's settings under `substitutions`.
+3. Add the matching secrets to `secrets.yaml` (see [`secrets.yaml.example`](secrets.yaml.example)).
+
+Uploads pause while the counter is unplugged or powered off. Check each service's terms, and remember that what you upload becomes public, including any location you give it.
+
+**Radmon** ([settings](packages/radmon.yaml)) sends the count rate every 60 seconds. Create a station on radmon.org and use its data sending password, not your login password. The password is part of the upload address, so the package turns off ESPHome's `http_request` log messages.
+
+**OpenRadiation** ([settings](packages/openradiation.yaml)) sends the average dose rate every 5 minutes with your location.
+
+- Request an API key from dev@openradiation.net, and read the [terms of use](https://www.openradiation.org/conditions-dutilisation). The account name and password are optional.
+- `openradiation_context` starts as `test`, which OpenRadiation does not store. Once the log shows measurements being accepted, change it to `routine` to publish them.
+- If you leave out the account, remove both `openradiation_user` and `openradiation_password`.
+
 ### Developing the component
 
 To build your local changes, clone this repository and set the source in `radpro.yaml` to your local folder:
@@ -71,6 +91,14 @@ To build your local changes, clone this repository and set the source in `radpro
 external_components:
   - source: components
     components: [radpro]
+```
+
+The upload packages can be loaded locally in the same way:
+
+```yaml
+packages:
+  radmon: !include packages/radmon.yaml
+  openradiation: !include packages/openradiation.yaml
 ```
 
 ## Credits

@@ -1,0 +1,130 @@
+# Uploads the average dose rate to https://www.openradiation.org
+# API: https://github.com/openradiation/openradiation-api
+#
+# Included from radpro.yaml as a package. It uses these IDs from that file:
+# ha_time, radpro_dose_rate, radpro_device_id, radpro_firmware and radpro_tube_type.
+#
+# Settings, to be set in the substitutions of radpro.yaml:
+#   openradiation_api_key      required; request one from dev@openradiation.net
+#   openradiation_latitude     required; decimal degrees
+#   openradiation_longitude    required; decimal degrees
+#   openradiation_user         optional account name
+#   openradiation_password     account password, needed with openradiation_user
+#   openradiation_environment  countryside, city, ontheroad or inside
+#   openradiation_height       height of the counter above the ground, in whole metres
+#   openradiation_minutes      length of each measurement
+#   openradiation_context      "test" is not stored by OpenRadiation; "routine" publishes
+
+substitutions:
+  openradiation_api_key: ""
+  openradiation_latitude: ""
+  openradiation_longitude: ""
+  openradiation_user: ""
+  openradiation_password: ""
+  openradiation_environment: inside
+  openradiation_height: "1"
+  openradiation_minutes: "5"
+  openradiation_context: test
+
+http_request:
+
+globals:
+  - id: openradiation_sum
+    type: float
+    initial_value: "0"
+  - id: openradiation_samples
+    type: uint32_t
+    initial_value: "0"
+  - id: openradiation_started_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: openradiation_started_at
+    type: time_t
+    initial_value: "0"
+
+interval:
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              const float dose = id(radpro_dose_rate).state;
+              // A gap in the readings, or no valid time, starts the measurement again
+              if (std::isnan(dose) || !id(ha_time).now().is_valid()) {
+                id(openradiation_samples) = 0;
+                return false;
+              }
+              if (id(openradiation_samples) == 0) {
+                id(openradiation_sum) = 0;
+                id(openradiation_started_ms) = millis();
+                id(openradiation_started_at) = id(ha_time).timestamp_now();
+              }
+              id(openradiation_sum) += dose;
+              id(openradiation_samples) += 1;
+              if (millis() - id(openradiation_started_ms) < ${openradiation_minutes} * 60000UL)
+                return false;
+              if (sizeof(R"~(${openradiation_api_key})~") == 1 || sizeof(R"~(${openradiation_latitude})~") == 1 ||
+                  sizeof(R"~(${openradiation_longitude})~") == 1) {
+                ESP_LOGW("openradiation", "Set openradiation_api_key, _latitude and _longitude to upload");
+                id(openradiation_samples) = 0;
+                return false;
+              }
+              return true;
+          then:
+            - http_request.post:
+                url: https://submit.openradiation.net/measurements
+                request_headers:
+                  Content-Type: application/json
+                json: |-
+                  uint8_t bytes[16];
+                  random_bytes(bytes, sizeof(bytes));
+                  bytes[6] = (bytes[6] & 0x0F) | 0x40;  // UUID version 4
+                  bytes[8] = (bytes[8] & 0x3F) | 0x80;
+                  char uuid[37];
+                  snprintf(uuid, sizeof(uuid), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                           bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
+                           bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+
+                  auto iso = [](time_t timestamp) {
+                    return ESPTime::from_epoch_utc(timestamp).strftime(std::string("%Y-%m-%dT%H:%M:%SZ"));
+                  };
+
+                  root["apiKey"] = R"~(${openradiation_api_key})~";
+                  JsonObject data = root["data"].to<JsonObject>();
+                  data["reportUuid"] = uuid;
+                  data["value"] = id(openradiation_sum) / id(openradiation_samples);
+                  data["startTime"] = iso(id(openradiation_started_at));
+                  data["endTime"] = iso(id(ha_time).timestamp_now());
+                  data["latitude"] = atof(R"~(${openradiation_latitude})~");
+                  data["longitude"] = atof(R"~(${openradiation_longitude})~");
+                  data["measurementEnvironment"] = R"~(${openradiation_environment})~";
+                  data["measurementHeight"] = atoi(R"~(${openradiation_height})~");
+                  data["apparatusSensorType"] = "geiger";
+                  if (id(radpro_device_id).has_state())
+                    data["apparatusId"] = id(radpro_device_id).state;
+                  if (id(radpro_firmware).has_state())
+                    data["apparatusVersion"] = id(radpro_firmware).state;
+                  if (id(radpro_tube_type).has_state())
+                    data["apparatusTubeType"] = id(radpro_tube_type).state;
+                  data["manualReporting"] = false;
+                  data["organisationReporting"] = "radpro-esphome";
+                  data["reportContext"] = R"~(${openradiation_context})~";
+                  if (sizeof(R"~(${openradiation_user})~") > 1) {
+                    data["userId"] = R"~(${openradiation_user})~";
+                    data["userPwd"] = R"~(${openradiation_password})~";
+                  }
+
+                  // The next measurement starts with the next sample
+                  id(openradiation_samples) = 0;
+                on_response:
+                  - lambda: |-
+                      if (response->status_code == 200 || response->status_code == 201) {
+                        ESP_LOGD("openradiation", "Measurement accepted (${openradiation_context})");
+                      } else {
+                        ESP_LOGW("openradiation", "Upload failed: HTTP %d", response->status_code);
+                      }
+                on_error:
+                  - logger.log:
+                      level: WARN
+                      tag: openradiation
+                      format: Upload failed, no response from OpenRadiation

@@ -1,0 +1,72 @@
+# Uploads the count rate to https://radmon.org
+#
+# Included from radpro.yaml as a package. It uses these IDs from that file:
+# radpro_cpm and ha_time (indirectly, through the radpro component).
+#
+# Settings, to be set in the substitutions of radpro.yaml:
+#   radmon_user      station username
+#   radmon_password  the station's data sending password
+#   radmon_interval  time between uploads
+
+substitutions:
+  radmon_user: ""
+  radmon_password: ""
+  radmon_interval: 60s
+
+http_request:
+
+# The password is part of the upload URL, and ESPHome logs the URL of a failed request.
+# This silences those messages; the actions below log failures without the URL.
+logger:
+  logs:
+    http_request: NONE
+
+interval:
+  - interval: ${radmon_interval}
+    then:
+      - if:
+          condition:
+            lambda: |-
+              // The count rate is unknown while the counter is unplugged or powered off
+              if (std::isnan(id(radpro_cpm).state))
+                return false;
+              if (sizeof(R"~(${radmon_user})~") == 1 || sizeof(R"~(${radmon_password})~") == 1) {
+                ESP_LOGW("radmon", "Set radmon_user and radmon_password to upload");
+                return false;
+              }
+              return true;
+          then:
+            - http_request.get:
+                url: !lambda |-
+                  auto encode = [](const char *text) {
+                    std::string out;
+                    for (const char *p = text; *p != '\0'; p++) {
+                      const auto c = static_cast<unsigned char>(*p);
+                      if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+                        out += static_cast<char>(c);
+                      } else {
+                        char escaped[4];
+                        snprintf(escaped, sizeof(escaped), "%%%02X", c);
+                        out += escaped;
+                      }
+                    }
+                    return out;
+                  };
+                  char value[16];
+                  snprintf(value, sizeof(value), "%.1f", id(radpro_cpm).state);
+                  return "https://radmon.org/radmon.php?function=submit&user=" + encode(R"~(${radmon_user})~") +
+                         "&password=" + encode(R"~(${radmon_password})~") + "&value=" + value + "&unit=CPM";
+                capture_response: true
+                max_response_buffer_size: 128B
+                on_response:
+                  - lambda: |-
+                      if (response->status_code == 200 && body.rfind("OK", 0) == 0) {
+                        ESP_LOGD("radmon", "Reading uploaded");
+                      } else {
+                        ESP_LOGW("radmon", "Upload failed: HTTP %d %s", response->status_code, body.c_str());
+                      }
+                on_error:
+                  - logger.log:
+                      level: WARN
+                      tag: radmon
+                      format: Upload failed, no response from radmon.org

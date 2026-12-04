@@ -2,6 +2,25 @@ substitutions:
   name: radpro-bridge
   friendly_name: Rad Pro
 
+  # Radmon upload settings (see "Optional uploads" in the README)
+  # radmon_user: !secret radmon_user
+  # radmon_password: !secret radmon_password
+
+  # OpenRadiation upload settings
+  # openradiation_api_key: !secret openradiation_api_key
+  # openradiation_user: !secret openradiation_user
+  # openradiation_password: !secret openradiation_password
+  # openradiation_latitude: !secret openradiation_latitude
+  # openradiation_longitude: !secret openradiation_longitude
+  # openradiation_environment: inside  # countryside, city, ontheroad or inside
+  # openradiation_height: "1"          # metres above the ground
+  # openradiation_context: test        # change to routine to publish
+
+# Optional uploads: uncomment "packages:" and the services you want
+# packages:
+#   radmon: github://Heppie/RadPro-ESPHome/packages/radmon.yaml@main
+#   openradiation: github://Heppie/RadPro-ESPHome/packages/openradiation.yaml@main
+
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
@@ -114,8 +133,10 @@ radpro:
 sensor:
   - platform: radpro
     count_rate:
+      id: radpro_cpm
       name: Count rate
     dose_rate:
+      id: radpro_dose_rate
       name: Dose rate
     pulse_count:
       name: Pulse count
@@ -135,10 +156,13 @@ text_sensor:
     hardware:
       name: Counter model
     firmware:
+      id: radpro_firmware
       name: Counter firmware
     device_id:
+      id: radpro_device_id
       name: Counter ID
     tube_type:
+      id: radpro_tube_type
       name: Tube type
 
 switch:
