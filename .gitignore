@@ -1,0 +1,7 @@
+# ESPHome
+.esphome/
+secrets.yaml
+
+# Python
+__pycache__/
+.venv/
