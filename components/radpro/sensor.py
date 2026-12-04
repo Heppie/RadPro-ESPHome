@@ -46,6 +46,14 @@ SENSORS = {
         state_class=STATE_CLASS_TOTAL_INCREASING,
         entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
     ),
+    # Counter clock minus ESPHome clock; needs time_id on the radpro component
+    "clock_drift": sensor.sensor_schema(
+        unit_of_measurement=UNIT_SECOND,
+        accuracy_decimals=0,
+        device_class=DEVICE_CLASS_DURATION,
+        state_class=STATE_CLASS_MEASUREMENT,
+        entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+    ),
     "tube_sensitivity": sensor.sensor_schema(
         unit_of_measurement="CPM/µSv/h",
         accuracy_decimals=1,

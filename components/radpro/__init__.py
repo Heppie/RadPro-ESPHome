@@ -4,9 +4,9 @@ https://github.com/Gissio/radpro/blob/main/docs/comm.md
 """
 
 import esphome.codegen as cg
-from esphome.components import uart
+from esphome.components import time, uart
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
+from esphome.const import CONF_ID, CONF_TIME_ID
 
 AUTO_LOAD = ["uart"]
 MULTI_CONF = True
@@ -24,6 +24,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_UARTS): cv.All(
             cv.ensure_list(cv.use_id(uart.UARTComponent)), cv.Length(min=1)
         ),
+        # Needed to check and set the counter's clock
+        cv.Optional(CONF_TIME_ID): cv.use_id(time.RealTimeClock),
     }
 ).extend(cv.polling_component_schema("10s"))
 
@@ -35,3 +37,6 @@ async def to_code(config):
     await cg.register_component(var, config)
     for uart_id in config[CONF_UARTS]:
         cg.add(var.add_uart(await cg.get_variable(uart_id)))
+    if CONF_TIME_ID in config:
+        cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
+        cg.add_define("USE_RADPRO_TIME")

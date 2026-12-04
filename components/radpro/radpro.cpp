@@ -3,7 +3,9 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
+#include <cinttypes>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace esphome::radpro {
@@ -17,12 +19,17 @@ static constexpr uint32_t IDENTIFY_RETRY_MS = 5000;
 static constexpr uint32_t RESPONSE_TIMEOUT_MS = 1500;
 static constexpr uint8_t MAX_TIMEOUTS = 3;
 static constexpr size_t MAX_LINE_LENGTH = 160;
+static constexpr uint32_t CLOCK_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+static constexpr int64_t MAX_CLOCK_DRIFT_S = 5;
+// The counter keeps the zone to one decimal place, so 5.75 reads back as 5.8
+static constexpr float ZONE_TOLERANCE_H = 0.07f;
 
 static const char *request_name(uint8_t request) {
   // Indexed by RadPro::Request
   static const char *const NAMES[] = {"devicePower", "deviceBatteryVoltage", "tubeType", "tubeSensitivity",
-                                      "tubeRate",    "tubePulseCount",       "tubeTime", "",
-                                      "deviceId"};
+                                      "tubeRate",    "tubePulseCount",       "tubeTime", "deviceTimeZone",
+                                      "deviceTime",  "",                     "deviceId", "deviceTimeZone",
+                                      "deviceTime"};
   return NAMES[request];
 }
 
@@ -37,10 +44,37 @@ void RadPro::setup() {
 void RadPro::dump_config() {
   ESP_LOGCONFIG(TAG, "Rad Pro:");
   ESP_LOGCONFIG(TAG, "  USB serial channels: %u", static_cast<unsigned>(this->uarts_.size()));
+#ifdef USE_RADPRO_TIME
+  ESP_LOGCONFIG(TAG, "  Clock sync: available");
+#else
+  ESP_LOGCONFIG(TAG, "  Clock sync: no time source");
+#endif
   LOG_UPDATE_INTERVAL(this);
 }
 
+void RadPro::sync_clock() {
+  if (!this->identified_ || !this->time_valid_()) {
+    ESP_LOGW(TAG, "Cannot sync the clock without a connected counter and a valid time");
+    return;
+  }
+  this->force_clock_sync_ = true;
+  if (this->next_request_ == REQUEST_COUNT)
+    this->next_request_ = DEVICE_TIME_ZONE;
+}
+
+void RadPro::set_auto_clock_sync(bool enabled) {
+  if (enabled && !this->auto_clock_sync_)
+    this->clock_check_due_ = true;
+  this->auto_clock_sync_ = enabled;
+  if (!enabled && !this->force_clock_sync_) {
+    this->set_time_pending_ = false;
+    this->set_zone_pending_ = false;
+  }
+}
+
 void RadPro::update() {
+  if (millis() - this->last_clock_check_ >= CLOCK_CHECK_INTERVAL_MS)
+    this->clock_check_due_ = true;
   // Start a new poll cycle unless the previous one is still running
   if (this->identified_ && this->next_request_ == REQUEST_COUNT)
     this->next_request_ = 0;
@@ -66,11 +100,7 @@ void RadPro::loop() {
       break;
 
     case State::IDLE:
-      if (!this->identified_) {
-        this->send_(DEVICE_ID);
-      } else if (this->next_request_ < REQUEST_COUNT) {
-        this->send_(static_cast<Request>(this->next_request_++));
-      }
+      this->send_next_();
       break;
 
     case State::WAITING:
@@ -106,9 +136,52 @@ void RadPro::drain_() {
   this->line_.clear();
 }
 
+void RadPro::send_next_() {
+  if (!this->identified_) {
+    this->send_(DEVICE_ID);
+  } else if (this->set_zone_pending_) {
+    this->set_zone_pending_ = false;
+    this->send_(SET_TIME_ZONE);
+  } else if (this->set_time_pending_) {
+    this->set_time_pending_ = false;
+    this->send_(SET_TIME);
+  } else if (this->next_request_ < REQUEST_COUNT) {
+    if (this->next_request_ >= DEVICE_TIME_ZONE && !this->time_valid_()) {
+      this->next_request_ = REQUEST_COUNT;
+      return;
+    }
+    this->send_(static_cast<Request>(this->next_request_++));
+  }
+}
+
+bool RadPro::time_valid_() {
+#ifdef USE_RADPRO_TIME
+  return this->time_->now().is_valid();
+#else
+  return false;
+#endif
+}
+
+float RadPro::utc_offset_hours_() { return ESPTime::timezone_offset() / 3600.0f; }
+
 void RadPro::send_(Request request) {
   char command[48];
-  int length = snprintf(command, sizeof(command), "GET %s\r\n", request_name(request));
+  int length;
+  switch (request) {
+    case SET_TIME_ZONE:
+      length = snprintf(command, sizeof(command), "SET %s %.1f\r\n", request_name(request), this->utc_offset_hours_());
+      break;
+#ifdef USE_RADPRO_TIME
+    case SET_TIME:
+      // Read the clock now, not when the sync was decided
+      length = snprintf(command, sizeof(command), "SET %s %" PRIu32 "\r\n", request_name(request),
+                        static_cast<uint32_t>(this->time_->timestamp_now()));
+      break;
+#endif
+    default:
+      length = snprintf(command, sizeof(command), "GET %s\r\n", request_name(request));
+      break;
+  }
   this->line_.clear();
   this->pending_ = request;
   this->uart_->write_array(reinterpret_cast<const uint8_t *>(command), length);
@@ -147,6 +220,12 @@ void RadPro::handle_line_() {
     if (!ok || !this->handle_device_id_(value)) {
       ESP_LOGW(TAG, "Unexpected deviceId response '%s'", line);
       this->settle_(IDENTIFY_RETRY_MS);
+    }
+  } else if (this->pending_ == SET_TIME || this->pending_ == SET_TIME_ZONE) {
+    if (ok) {
+      ESP_LOGI(TAG, "Counter %s updated", request_name(this->pending_));
+    } else {
+      ESP_LOGW(TAG, "Counter rejected the new %s", request_name(this->pending_));
     }
   } else if (ok) {
     this->handle_value_(this->pending_, value);
@@ -187,7 +266,47 @@ bool RadPro::handle_device_id_(const char *value) {
   return true;
 }
 
+void RadPro::handle_device_time_(const char *value) {
+#ifdef USE_RADPRO_TIME
+  // Parsed as an integer: a float cannot hold a Unix timestamp to the second
+  const auto device = parse_number<uint32_t>(value);
+  if (!device.has_value()) {
+    ESP_LOGW(TAG, "Invalid deviceTime value '%s'", value);
+    return;
+  }
+  const int64_t drift = static_cast<int64_t>(*device) - static_cast<int64_t>(this->time_->timestamp_now());
+#ifdef USE_SENSOR
+  if (this->clock_drift_sensor_ != nullptr)
+    this->clock_drift_sensor_->publish_state(drift);
+#endif
+
+  if (this->force_clock_sync_) {
+    this->set_zone_pending_ = true;
+    this->set_time_pending_ = true;
+  } else if (this->auto_clock_sync_ && this->clock_check_due_) {
+    this->set_time_pending_ = std::llabs(drift) > MAX_CLOCK_DRIFT_S;
+  } else {
+    return;
+  }
+  this->force_clock_sync_ = false;
+  this->clock_check_due_ = false;
+  this->last_clock_check_ = millis();
+#endif
+}
+
+// Checked every cycle, so that daylight saving changes are picked up promptly
+void RadPro::handle_device_time_zone_(float hours) {
+  if (this->auto_clock_sync_ && std::fabs(hours - this->utc_offset_hours_()) > ZONE_TOLERANCE_H) {
+    this->set_zone_pending_ = true;
+  }
+}
+
 void RadPro::handle_value_(Request request, const char *value) {
+  if (request == DEVICE_TIME) {
+    this->handle_device_time_(value);
+    return;
+  }
+
   if (request == TUBE_TYPE) {
 #ifdef USE_TEXT_SENSOR
     if (this->tube_type_text_sensor_ != nullptr &&
@@ -204,6 +323,10 @@ void RadPro::handle_value_(Request request, const char *value) {
   }
 
   switch (request) {
+    case DEVICE_TIME_ZONE:
+      this->handle_device_time_zone_(*number);
+      break;
+
     case DEVICE_POWER:
       this->powered_ = *number != 0;
 #ifdef USE_BINARY_SENSOR
@@ -278,6 +401,10 @@ void RadPro::forget_device_() {
   this->powered_ = true;
   this->sensitivity_ = 0;
   this->next_request_ = REQUEST_COUNT;
+  this->clock_check_due_ = true;
+  this->force_clock_sync_ = false;
+  this->set_time_pending_ = false;
+  this->set_zone_pending_ = false;
   this->timeouts_ = 0;
   this->line_.clear();
   if (!was_identified)
@@ -291,7 +418,8 @@ void RadPro::forget_device_() {
 #endif
 #ifdef USE_SENSOR
   for (auto *sensor : {this->count_rate_sensor_, this->dose_rate_sensor_, this->pulse_count_sensor_,
-                       this->battery_voltage_sensor_, this->tube_lifetime_sensor_, this->tube_sensitivity_sensor_}) {
+                       this->battery_voltage_sensor_, this->tube_lifetime_sensor_, this->tube_sensitivity_sensor_,
+                       this->clock_drift_sensor_}) {
     if (sensor != nullptr)
       sensor->publish_state(NAN);
   }

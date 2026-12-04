@@ -45,6 +45,11 @@ wifi:
 
 captive_portal:
 
+# Used to check and set the counter's clock. Home Assistant also supplies the time zone.
+time:
+  - platform: homeassistant
+    id: ha_time
+
 usb_host:
 
 # One entry for each USB serial chip a Rad Pro counter can appear as.
@@ -95,6 +100,7 @@ usb_uart:
 radpro:
   id: counter
   update_interval: 10s
+  time_id: ha_time
   uarts:
     - uart_ch340
     - uart_ch340_7522
@@ -119,6 +125,8 @@ sensor:
       name: Tube lifetime
     tube_sensitivity:
       name: Tube sensitivity
+    clock_drift:
+      name: Clock drift
   - platform: wifi_signal
     name: WiFi signal
 
@@ -132,6 +140,16 @@ text_sensor:
       name: Counter ID
     tube_type:
       name: Tube type
+
+switch:
+  - platform: radpro
+    auto_clock_sync:
+      name: Auto clock sync
+
+button:
+  - platform: radpro
+    sync_clock:
+      name: Sync clock
 
 binary_sensor:
   - platform: radpro

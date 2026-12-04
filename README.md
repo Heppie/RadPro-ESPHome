@@ -2,7 +2,7 @@
 
 ESPHome firmware that turns an **ESP32-S3-DevKitC-1-N16R8** into a Wi-Fi bridge for Geiger counters running [Rad Pro](https://github.com/Gissio/radpro). The board acts as USB host, polls the counter using the [Rad Pro USB protocol](https://github.com/Gissio/radpro/blob/main/docs/comm.md) and exposes the readings to Home Assistant.
 
-> **Status:** the firmware compiles but has not yet been tested on an ESP32. A FNIRSI GC-01 (CH32F103C8, Rad Pro 3.2, `0483:5740`) answered the component's requests when queried from a PC.
+> **Status:** the firmware compiles but has not yet been tested on an ESP32. A FNIRSI GC-01 (CH32F103C8, Rad Pro 3.2, `0483:5740`) answered the component's read requests, and accepted new time and time zone values, when tested from a PC.
 
 ## Supported USB interfaces
 
@@ -23,6 +23,15 @@ The model column is a guide, based on the Rad Pro documentation and source and o
 - Pulse count, tube lifetime, tube sensitivity, battery voltage
 - Counter model, firmware, ID and tube type
 - Counter connected and counter powered
+- Clock drift, an **Auto clock sync** switch and a **Sync clock** button
+
+## Clock sync
+
+The time and time zone come from Home Assistant.
+
+- With **Auto clock sync** on (the default), the counter's clock is checked when it connects and once a day, and set if it is more than 5 seconds out. The time zone is checked on every poll, so daylight saving changes follow.
+- **Sync clock** sets both immediately, even with automatic sync off.
+- Rad Pro records a clock change in its data log, and changing the clock interrupts a data log download.
 
 ## Hardware setup
 
