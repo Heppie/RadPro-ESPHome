@@ -19,10 +19,10 @@ psram:
   mode: octal
   speed: 80MHz
 
+# To build from a local clone instead, change the source to: components
 external_components:
-  - source:
-      type: local
-      path: components
+  - source: github://Heppie/RadPro-ESPHome@main
+    components: [radpro]
 
 # Logs go to the "UART" USB port; the "USB" port belongs to the Geiger counter
 logger:
