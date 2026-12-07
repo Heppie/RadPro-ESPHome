@@ -16,10 +16,15 @@ substitutions:
   # openradiation_height: "1"          # metres above the ground
   # openradiation_context: test        # change to routine to publish
 
+  # Self-hosted radpro-web settings
+  # radpro_web_url: http://192.168.1.10:8081  # the server's upload port
+  # radpro_web_token: !secret radpro_web_token
+
 # Optional uploads: uncomment "packages:" and the services you want
 # packages:
 #   radmon: github://Heppie/RadPro-ESPHome/packages/radmon.yaml@main
 #   openradiation: github://Heppie/RadPro-ESPHome/packages/openradiation.yaml@main
+#   radpro_web: github://Heppie/RadPro-ESPHome/packages/radpro_web.yaml@main
 
 esphome:
   name: ${name}
@@ -143,8 +148,10 @@ sensor:
     battery_voltage:
       name: Battery voltage
     tube_lifetime:
+      id: radpro_tube_lifetime
       name: Tube lifetime
     tube_sensitivity:
+      id: radpro_tube_sensitivity
       name: Tube sensitivity
     clock_drift:
       name: Clock drift
@@ -154,6 +161,7 @@ sensor:
 text_sensor:
   - platform: radpro
     hardware:
+      id: radpro_hardware
       name: Counter model
     firmware:
       id: radpro_firmware

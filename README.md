@@ -65,7 +65,7 @@ You need ESPHome 2026.11.0 or newer and two files: [`radpro.yaml`](radpro.yaml) 
 
 ### Optional uploads
 
-The bridge can also send readings to [Radmon](https://radmon.org) and [OpenRadiation](https://www.openradiation.org). Both are off by default and have not yet been tested against the live services.
+The bridge can also send readings to [Radmon](https://radmon.org), [OpenRadiation](https://www.openradiation.org) and a self-hosted [radpro-web](https://github.com/Heppie/radpro-web) page. All are off by default and have not yet been tested against the live services.
 
 To turn one on, in your `radpro.yaml`:
 
@@ -83,6 +83,8 @@ Uploads pause while the counter is unplugged or powered off. Check each service'
 - `openradiation_context` starts as `test`, which OpenRadiation does not store. Once the log shows measurements being accepted, change it to `routine` to publish them.
 - If you leave out the account, remove both `openradiation_user` and `openradiation_password`.
 
+**radpro-web** ([settings](packages/radpro_web.yaml)) sends the count and dose rate every 60 seconds, with the counter's model, firmware, tube type, tube sensitivity and tube operating time, to your own [radpro-web](https://github.com/Heppie/radpro-web) server, which shows them on a public page with a graph. Set `radpro_web_url` to the server's upload port on your network, such as `http://192.168.1.10:8081`, and `radpro_web_token` to its `WRITE_TOKEN`. The upload uses plain HTTP, so keep that port on your local network.
+
 ### Developing the component
 
 To build your local changes, clone this repository and set the source in `radpro.yaml` to your local folder:
@@ -99,6 +101,7 @@ The upload packages can be loaded locally in the same way:
 packages:
   radmon: !include packages/radmon.yaml
   openradiation: !include packages/openradiation.yaml
+  radpro_web: !include packages/radpro_web.yaml
 ```
 
 ## Credits

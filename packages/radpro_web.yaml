@@ -1,0 +1,69 @@
+# Sends readings to a self-hosted radpro-web server
+# https://github.com/Heppie/radpro-web
+#
+# Included from radpro.yaml as a package. It uses these IDs from that file:
+# radpro_cpm, radpro_dose_rate, radpro_hardware, radpro_firmware, radpro_tube_type,
+# radpro_tube_sensitivity and radpro_tube_lifetime.
+#
+# Settings, to be set in the substitutions of radpro.yaml:
+#   radpro_web_url       the server's upload address, e.g. http://192.168.1.10:8081
+#   radpro_web_token     the server's WRITE_TOKEN
+#   radpro_web_interval  time between uploads
+
+substitutions:
+  radpro_web_url: ""
+  radpro_web_token: ""
+  radpro_web_interval: 60s
+
+http_request:
+
+interval:
+  - interval: ${radpro_web_interval}
+    then:
+      - if:
+          condition:
+            lambda: |-
+              // The count rate is unknown while the counter is unplugged or powered off
+              if (std::isnan(id(radpro_cpm).state))
+                return false;
+              if (sizeof(R"~(${radpro_web_url})~") == 1 || sizeof(R"~(${radpro_web_token})~") == 1) {
+                ESP_LOGW("radpro_web", "Set radpro_web_url and radpro_web_token to upload");
+                return false;
+              }
+              return true;
+          then:
+            - http_request.post:
+                url: ${radpro_web_url}/api/readings
+                request_headers:
+                  Authorization: Bearer ${radpro_web_token}
+                  Content-Type: application/json
+                json: |-
+                  root["cpm"] = id(radpro_cpm).state;
+                  // Unknown until the counter has reported its tube sensitivity
+                  if (!std::isnan(id(radpro_dose_rate).state))
+                    root["dose_rate"] = id(radpro_dose_rate).state;
+
+                  // Shown on the page. Each is left out until the counter has reported it.
+                  JsonObject device = root["device"].to<JsonObject>();
+                  if (id(radpro_hardware).has_state())
+                    device["model"] = id(radpro_hardware).state;
+                  if (id(radpro_firmware).has_state())
+                    device["firmware"] = id(radpro_firmware).state;
+                  if (id(radpro_tube_type).has_state())
+                    device["tube_type"] = id(radpro_tube_type).state;
+                  if (!std::isnan(id(radpro_tube_sensitivity).state))
+                    device["tube_sensitivity"] = id(radpro_tube_sensitivity).state;
+                  if (!std::isnan(id(radpro_tube_lifetime).state))
+                    device["tube_time"] = id(radpro_tube_lifetime).state;
+                on_response:
+                  - lambda: |-
+                      if (response->status_code == 204) {
+                        ESP_LOGD("radpro_web", "Reading uploaded");
+                      } else {
+                        ESP_LOGW("radpro_web", "Upload failed: HTTP %d", response->status_code);
+                      }
+                on_error:
+                  - logger.log:
+                      level: WARN
+                      tag: radpro_web
+                      format: Upload failed, no response from the radpro-web server
